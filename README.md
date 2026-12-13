@@ -7,7 +7,7 @@ Bug 与建议请提交到 [GitHub Issues](https://github.com/baiye-gift/BaiyeCry
 
 ![创意工坊封面](preview.png)
 
-0.1.3 空管道误停机与停机诊断修复包，面向本机 U59-744825。编译、规则/布局预算、原生托管/配色和素材检查见 CHANGELOG.md；安装及发布状态也以最新日志为准。已根据用户截图与游戏缺字日志修正问题，修正后的完整 Unity/实机验收尚未完成。
+0.1.5 合并建造说明中的四类库存容量标签，修复 1080p 下建造卡片超出屏幕顶部的问题。0.1.4 减少电力周期中重复创建的保鲜柜列表，保留实际付款、制冷与加工规则。验证和分发状态见 CHANGELOG.md。
 
 原创 2×3 未来食品设施：冷白复合外壳、深蓝结构、青蓝指示、少量边角磨损与部件动作，采用缺氧手绘工业风。食品 500 kg 与饮料 50 kg 独立存储，额外有 2 kg 密封气罐和 20 kg 水缓冲。建筑材料为精炼金属 400 kg + 塑料 200 kg，位于食品建造菜单，解锁科技为“液体温度调节”（LiquidTemperature）。
 
@@ -68,7 +68,7 @@ dotnet run --project .\tests\Native -c Release --no-build -- $managedPath
 
 Python 素材检查需要 Pillow。重建动画还需要 kanimal-cli：`<Python> tools/build-anims.py --kanimal '<kanimal-cli.exe>'`。源图、部件与 SCML 均在 art/source。构建参数 GameManaged 可替换默认本机路径。
 
-安装包输出 `dist/BaiyeCryogenicPantry-0.1.3.zip` 和 SHA-256。安装时解压 `BaiyeCryogenicPantry` 到游戏 `mods/local`，游戏完全退出后再操作；旧版本先备份。实际安装记录见 CHANGELOG.md。
+打包脚本输出 `dist/BaiyeCryogenicPantry-0.1.5.zip` 和 SHA-256。安装时解压 `BaiyeCryogenicPantry` 到游戏 `mods/local`，游戏完全退出后再操作；旧版本先备份。实际安装记录见 CHANGELOG.md。
 
 ## 验收边界
 

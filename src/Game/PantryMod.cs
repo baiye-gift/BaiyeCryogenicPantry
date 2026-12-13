@@ -20,8 +20,8 @@ namespace Baiye.CryogenicPantry
         {
             string key = "STRINGS.BUILDINGS.PREFABS." + PantryConfig.ID.ToUpperInvariant();
             Strings.Add(key + ".NAME", T("恒温气调保鲜柜", "Atmosphere-Controlled Cryogenic Pantry"));
-            Strings.Add(key + ".DESC", T("将精密深冷与密封气调整合到一座紧凑的未来食品设施中。", "A compact future food facility integrating precision cooling and a sealed atmosphere."));
-            Strings.Add(key + ".EFFECT", T("食品 500 kg、饮料 50 kg。连接电力和低温下仍保持气态的所选无菌气体，输入气体不超过50°C，柜内目标 -22°C。食品实际深冻与有效无菌气氛同时满足时原生腐败率为零。接入水和 CO2 后可自动加工四种饮料，复制人在休闲时到柜前饮用。制冷热量和耗电转为环境热量；断电自然回温，自动化红信号停止运行。无菌气氛不消除食物病菌。", "Stores 500 kg food and 50 kg beverages. Connect power and selected sterile gas that remains gaseous when cold; gas intake max 50 C, cabinet target -22 C. Native spoilage reaches zero when the food itself is frozen and its atmosphere is valid and sterile. Water + CO2 enables four drinks, consumed at the cabinet during recreation. Cooling and electrical heat enter the surroundings. Retains thermal inertia without power; red automation stops operation. Sterile atmosphere does not remove germs."));
+            Strings.Add(key + ".DESC", T("深冻与无菌气氛可防腐，不能杀菌。", "Deep freezing in sterile gas prevents spoilage but does not kill germs."));
+            Strings.Add(key + ".EFFECT", T("食品 500 kg、饮料 50 kg、水 20 kg、气体 2 kg。通电并输入 ≤50°C 的无菌气体，目标 −22°C。", "Food 500 kg, drinks 50 kg, water 20 kg, gas 2 kg. Supply power and sterile gas at or below 50°C. Target -22°C."));
             foreach (var r in DrinkRecipes.All)
             {
                 Strings.Add("STRINGS.MISC.TAGS." + r.Id.ToUpperInvariant(), T(r.Chinese, r.English));
@@ -46,9 +46,9 @@ namespace Baiye.CryogenicPantry
     internal static class PantryPowerTick
     {
         static void Prefix(float dt, float ___elapsedTime, out bool __state)
-        { __state = dt > 0 && ___elapsedTime + dt >= .2f; if (__state) foreach (var b in PantryBuilding.Live.Values.ToArray()) if (b != null && b.Ready) b.PreparePower(.2f); }
+        { __state = dt > 0 && ___elapsedTime + dt >= .2f; if (__state) foreach (var b in PantryBuilding.GetLiveSnapshot()) if (b != null && b.Ready) b.PreparePower(.2f); }
         static void Postfix(bool __state)
-        { if (__state) foreach (var b in PantryBuilding.Live.Values.ToArray()) if (b != null && b.Ready) b.SettlePower(.2f); }
+        { if (__state) foreach (var b in PantryBuilding.GetLiveSnapshot()) if (b != null && b.Ready) b.SettlePower(.2f); }
     }
     [HarmonyPatch]
     internal static class PantryPayment

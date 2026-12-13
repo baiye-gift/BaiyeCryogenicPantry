@@ -25,9 +25,67 @@ static class Program
     }
     static double Contrast(Color first,Color second)
     {double a=Luminance(first),b=Luminance(second);return (Math.Max(a,b)+.05)/(Math.Min(a,b)+.05);}
+    static void CheckLiveSnapshots()
+    {
+        const BindingFlags methods = BindingFlags.Static | BindingFlags.NonPublic;
+        var snapshot = typeof(PantryBuilding).GetMethod("GetLiveSnapshot", methods).CreateDelegate<Func<PantryBuilding[]>>();
+        var register = typeof(PantryBuilding).GetMethod("RegisterLive", methods).CreateDelegate<Action<int, PantryBuilding>>();
+        var remove = typeof(PantryBuilding).GetMethod("RemoveLive", methods).CreateDelegate<Action<int>>();
+        var first = (PantryBuilding)RuntimeHelpers.GetUninitializedObject(typeof(PantryBuilding));
+        var second = (PantryBuilding)RuntimeHelpers.GetUninitializedObject(typeof(PantryBuilding));
+        var replacement = (PantryBuilding)RuntimeHelpers.GetUninitializedObject(typeof(PantryBuilding));
+        try
+        {
+            Check(snapshot().Length == 0, "power registry starts empty without a Unity world");
+            register(101, first);
+            var one = snapshot();
+            Check(one.Length == 1 && ReferenceEquals(one[0], first), "registered cabinet appears in the production power snapshot");
+            Check(ReferenceEquals(one, snapshot()), "stable power registry reuses the same snapshot array");
+            register(102, second);
+            var two = snapshot();
+            Check(!ReferenceEquals(one, two) && two.Length == 2 && two.Any(b => ReferenceEquals(b, first)) && two.Any(b => ReferenceEquals(b, second)), "adding a cabinet refreshes the next snapshot");
+            Check(one.Length == 1 && ReferenceEquals(one[0], first), "addition never changes a snapshot already being traversed");
+            remove(101);
+            var remaining = snapshot();
+            Check(!ReferenceEquals(two, remaining) && remaining.Length == 1 && ReferenceEquals(remaining[0], second), "removing a cabinet refreshes the next snapshot");
+            Check(two.Length == 2 && two.Any(b => ReferenceEquals(b, first)) && two.Any(b => ReferenceEquals(b, second)), "removal never changes a snapshot already being traversed");
+            register(102, replacement);
+            var replaced = snapshot();
+            Check(!ReferenceEquals(remaining, replaced) && replaced.Length == 1 && ReferenceEquals(replaced[0], replacement), "same-key replacement refreshes membership even when count is unchanged");
+            Check(remaining.Length == 1 && ReferenceEquals(remaining[0], second), "replacement leaves the preceding snapshot intact");
+            // Acquire at both production boundaries rather than carry a prepare
+            // array into settlement after a synchronous callback changes members.
+            var prepared = snapshot();
+            register(101, first);
+            remove(102);
+            var settled = snapshot();
+            Check(settled.Length == 1 && ReferenceEquals(settled[0], first), "settlement snapshot sees add/remove callbacks between the two circuit boundaries");
+            Check(prepared.Length == 1 && ReferenceEquals(prepared[0], replacement), "prepare snapshot stays stable after callbacks between circuit boundaries");
+            register(102, second);
+            var traversed = snapshot();
+            var visited = new System.Collections.Generic.List<PantryBuilding>();
+            foreach (var b in traversed)
+            {
+                visited.Add(b);
+                register(103, replacement);
+                remove(102);
+            }
+            Check(visited.Count == 2 && visited.Any(b => ReferenceEquals(b, first)) && visited.Any(b => ReferenceEquals(b, second)), "registry mutation during traversal does not skip or duplicate the original members");
+            var afterTraversal = snapshot();
+            Check(afterTraversal.Length == 2 && afterTraversal.Any(b => ReferenceEquals(b, first)) && afterTraversal.Any(b => ReferenceEquals(b, replacement)), "next boundary observes registry changes made during traversal");
+            remove(101); remove(103);
+            Check(snapshot().Length == 0, "cleaning up all registered cabinets produces an empty snapshot");
+            register(104, second);
+            var nextSession = snapshot();
+            Check(nextSession.Length == 1 && ReferenceEquals(nextSession[0], second), "registration after complete cleanup does not retain prior-session members");
+            Check(afterTraversal.Length == 2 && afterTraversal.Any(b => ReferenceEquals(b, first)) && afterTraversal.Any(b => ReferenceEquals(b, replacement)), "complete cleanup never mutates snapshots retained by an active caller");
+        }
+        finally { remove(101); remove(102); remove(103); remove(104); }
+    }
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run()
     {
+        CheckLiveSnapshots();
         Check(typeof(ISaveLoadable).IsAssignableFrom(typeof(PantryBuilding)),"building native save contract");
         Check(typeof(ISaveLoadable).IsAssignableFrom(typeof(PantryAfterEffect)),"delayed energy low native save contract");
         Check(typeof(IWorkerPrioritizable).IsAssignableFrom(typeof(PantryDrinkWorkable)),"drink recreation priority contract");
@@ -94,6 +152,7 @@ static class Program
         var source=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../src"));
         string game=File.ReadAllText(Path.Combine(source,"Game/PantryConfig.cs"));
         Check(game.Contains("NewStorage(go, 10, false, false)")&&game.Contains("PantryRules.FoodCapacity")&&game.Contains("PantryRules.DrinkCapacity"),"production config keeps storage order and separate capacities");
+        Check(game.Contains("s.showDescriptor = false;") && game.Contains("s.showInUI = visible;"), "suppress duplicate capacity labels without hiding inventories");
         string implementation=File.ReadAllText(Path.Combine(source,"Game/PantryBuilding.cs"));
         Check(!implementation.Contains("RotValue =")&&!implementation.Contains("StoredItemModifier.Preserve"),"no freshness lock or preserve modifier");
         string ui=File.ReadAllText(Path.Combine(source,"UI/PantrySideScreen.cs"));

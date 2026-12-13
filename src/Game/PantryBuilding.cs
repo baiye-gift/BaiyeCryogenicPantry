@@ -11,6 +11,15 @@ namespace Baiye.CryogenicPantry
     public sealed class PantryBuilding : KMonoBehaviour, ISaveLoadable
     {
         internal static readonly Dictionary<int, PantryBuilding> Live = new Dictionary<int, PantryBuilding>();
+        static PantryBuilding[] liveSnapshot;
+        // Replace the cached array after registry changes; active callers retain
+        // a stable snapshot even when synchronous callbacks add/remove cabinets.
+        internal static PantryBuilding[] GetLiveSnapshot() => liveSnapshot ??
+            (liveSnapshot = Live.Count == 0 ? Array.Empty<PantryBuilding>() : Live.Values.ToArray());
+        internal static void RegisterLive(int key, PantryBuilding value)
+        { Live[key] = value; liveSnapshot = null; }
+        internal static void RemoveLive(int key)
+        { if (Live.Remove(key)) liveSnapshot = null; }
         [Serialize] public double InternalK = 293.15;
         [Serialize] public int SelectedGas = (int)SimHashes.CarbonDioxide;
         [Serialize] public bool AutoGas = true, AutoDrinks = true;
@@ -154,7 +163,7 @@ namespace Baiye.CryogenicPantry
             filtered = new FilteredStorage(this, new[] { GameTags.Compostable, new Tag("BaiyePantryDrink") }, null, false, Db.Get().ChoreTypes.FoodFetch);
             filtered.SetHasMeter(false); var foodRules=GetComponent<FoodStorage>();foodRules.FilteredStorage=filtered;
             foodRules.SpicedFoodOnly=foodRules.SpicedFoodOnly; filtered.FilterChanged();
-            Live[power.GetInstanceID()] = this; UpdateAnimation();
+            RegisterLive(power.GetInstanceID(), this); UpdateAnimation();
         }
         public float Reserve(string id)
         {
@@ -218,7 +227,7 @@ namespace Baiye.CryogenicPantry
         public void MarkDestroyed() { internalMove = true; Ready = false; LastPaidFraction = 0; }
         protected override void OnCleanUp()
         {
-            Ready = false; if (power != null) Live.Remove(power.GetInstanceID());
+            Ready = false; if (power != null) RemoveLive(power.GetInstanceID());
             filtered?.CleanUp(); filtered = null; base.OnCleanUp();
         }
         public void PreparePower(float dt)

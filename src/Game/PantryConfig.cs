@@ -24,7 +24,7 @@ namespace Baiye.CryogenicPantry
         static Storage NewStorage(GameObject go, float capacity, bool visible, bool removable)
         {
             var s = go.AddComponent<Storage>(); s.capacityKg = capacity; s.showInUI = visible;
-            s.allowItemRemoval = removable; s.showDescriptor = visible;
+            s.allowItemRemoval = removable; s.showDescriptor = false; // Named capacities are grouped in the build card instead.
             s.SetDefaultStoredItemModifiers(Storage.StandardInsulatedStorage); return s;
         }
         public override void ConfigureBuildingTemplate(GameObject go, Tag prefab_tag)
