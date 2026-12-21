@@ -89,6 +89,9 @@ static class Program
         Check(typeof(ISaveLoadable).IsAssignableFrom(typeof(PantryBuilding)),"building native save contract");
         Check(typeof(ISaveLoadable).IsAssignableFrom(typeof(PantryAfterEffect)),"delayed energy low native save contract");
         Check(typeof(IWorkerPrioritizable).IsAssignableFrom(typeof(PantryDrinkWorkable)),"drink recreation priority contract");
+        Check(PantryDrinkWorkable.RecreationPriority==TUNING.RELAXATION.PRIORITY.TIER3 && PantryDrinkWorkable.RecreationPriority==30,"native soda fountain recreation priority");
+        Check(PantryDrinkWorkable.DrinkSeconds==15f,"native soda fountain duration");
+        Check(typeof(IApproachable).IsAssignableFrom(typeof(PantryDrinkWorkable)),"reach probe uses actual workable");
         Check(typeof(SideScreenContent).IsAssignableFrom(typeof(PantrySideScreen)),"native settings screen");
         var inputs=(RequireInputs)RuntimeHelpers.GetUninitializedObject(typeof(RequireInputs));
         var defaultConsumer=(ConduitConsumer)RuntimeHelpers.GetUninitializedObject(typeof(ConduitConsumer));
@@ -156,6 +159,8 @@ static class Program
         string implementation=File.ReadAllText(Path.Combine(source,"Game/PantryBuilding.cs"));
         Check(!implementation.Contains("RotValue =")&&!implementation.Contains("StoredItemModifier.Preserve"),"no freshness lock or preserve modifier");
         string ui=File.ReadAllText(Path.Combine(source,"UI/PantrySideScreen.cs"));
+        Check(ui.Contains("AddCard(pair,DrinkRecipes.All[n],n)")&&!ui.Contains("RecipeDetails")&&ui.Contains("TargetInput(root,id)"),"inline recipe targets without details panel");
+        Check(ui.Contains("availability.SetSimpleTooltip")&&ui.Contains("b.Enabled[i],repeat="),"availability separate from enabled recipes");
         Check(new[]{'\u25be','\u25b8','\u25b0','\u25b1'}.All(c=>!ui.Contains(c)),"known missing ONI triangle and block glyphs absent from pantry UI");
         Check(!ui.Contains('\u2082')&&!File.ReadAllText(Path.Combine(source,"Game/PantryMod.cs")).Contains('\u2082'),"known missing CO2 subscript removed from panel and building description");
         Check(typeof(PantrySideScreen).GetField("HorizontalButtonTemplate")?.FieldType==typeof(UnityEngine.UI.LayoutElement)&&typeof(ButtonMenuSideScreen).GetField("horizontalButtonPrefab")!=null,"native horizontal button template contract");

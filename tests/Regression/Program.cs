@@ -3,8 +3,22 @@ using System.Collections.Generic;
 using Baiye.CryogenicPantry.Core;
 
 int count = 0;
+Check("stock accepts zero",PantryPanelLayout.TryStock("0",out var zero)&&zero==0);
+Check("stock accepts typed value",PantryPanelLayout.TryStock("125",out var value)&&value==125);
+Check("stock cap",PantryPanelLayout.TryStock("999",out var cap)&&cap==500);
+foreach(string raw in new[]{"","-1","1.5","abc","5000"})Check("invalid stock "+raw,!PantryPanelLayout.TryStock(raw,out _));
 void Check(string name, bool ok) { if (!ok) throw new Exception("FAIL: " + name); count++; }
 bool Near(double a, double b) => Math.Abs(a-b) < .0001;
+Check("shelves empty",PantryRules.DisplayLevel(0,500,3)==0);
+Check("first serving visible",PantryRules.DisplayLevel(.1f,500,3)==1);
+Check("shelves intermediate",PantryRules.DisplayLevel(250,500,3)==2);
+Check("shelves capped",PantryRules.DisplayLevel(510,500,3)==3);
+Check("gas exact boundary",PantryRules.DisplayLevel(.5f,2,4)==1);
+Check("gas top",PantryRules.DisplayLevel(2,2,4)==4);
+Check("door and compressor and bottler",PantryRules.ActivityClip(false,true,true,true,true,false)=="door_combined");
+Check("unpowered door",PantryRules.ActivityClip(false,false,true,true,true,true)=="door_off");
+Check("damage priority",PantryRules.ActivityClip(true,true,true,true,true,true)=="broken");
+Check("temperature only",PantryRules.ActivityClip(false,true,false,false,false,false)=="idle");
 // User-visible startup contract: one warm 500 kg stack, 20 C food and cabinet,
 // 30 C exterior, actual float item temperature, full payment, no door events.
 float loadedFood=293.15f;double loadedShell=293.15,loadCapacity=2000,loadInitial=loadedFood*loadCapacity+loadedShell*PantryRules.ShellHeatCapacity,loadLeak=0,loadRemoved=0;bool loadCooling=false;

@@ -5,6 +5,20 @@ namespace Baiye.CryogenicPantry.Core
 {
     public static class PantryRules
     {
+        public static int DisplayLevel(float mass, float capacity, int steps)
+        {
+            if (!(mass>0) || !(capacity>0) || steps<=0) return 0;
+            return mass>=capacity ? steps : (int)Math.Ceiling((double)mass*steps/capacity);
+        }
+        public static string ActivityClip(bool broken,bool paid,bool cooling,bool processing,bool door,bool preserved)
+        {
+            if (broken) return "broken";
+            if (!paid) return door ? "door_off" : "off";
+            if (processing && cooling) return door ? "door_combined" : "combined";
+            if (processing) return door ? "door_processing" : "processing";
+            if (cooling) return door ? "door_cooling" : "cooling";
+            return door ? "door" : preserved ? "preserved" : "idle";
+        }
         public const float TargetK = 251.15f, GasCapacity = 2, SterileMinimum = .20f;
         public const float FoodCapacity = 500, DrinkCapacity = 50, WaterCapacity = 20;
         public const float ShellHeatCapacity = 50, CoolingKW = 240, InsulationKWPerK = .008f, ExchangeRate = .75f;

@@ -5,6 +5,7 @@
     <file id="1" name="drink1_0.png" width="64" height="112" pivot_x=".5" pivot_y=".5" />
     <file id="2" name="drink2_0.png" width="64" height="112" pivot_x=".5" pivot_y=".5" />
     <file id="3" name="drink3_0.png" width="64" height="112" pivot_x=".5" pivot_y=".5" />
+    <file id="4" name="ui_0.png" width="64" height="112" pivot_x=".5" pivot_y=".5" />
   </folder>
   <entity id="0" name="baiye_pantry_drinks">
     <animation id="0" name="BaiyeChilledSoda" length="50" interval="50" looping="true">
@@ -73,9 +74,9 @@
           <object_ref id="0" timeline="0" key="0" z_index="0" />
         </key>
       </mainline>
-      <timeline id="0" name="drink0_0">
+      <timeline id="0" name="ui_0">
         <key id="0" time="0" curve_type="instant">
-          <object folder="0" file="0" x="0" y="0" scale_x="0.32" scale_y="0.32" />
+          <object folder="0" file="4" x="0" y="0" scale_x="0.32" scale_y="0.32" />
         </key>
       </timeline>
     </animation>

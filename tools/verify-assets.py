@@ -73,6 +73,9 @@ for name,building in [('baiye_cryogenic_pantry',True),('baiye_pantry_drinks',Fal
     check(clips.keys()==native.keys(),'native/source clips agree')
     for f in files.values():
         im=Image.open(src/f['name']);check(im.mode=='RGBA' and im.size==(int(f['width']),int(f['height'])),'sprite dimensions/alpha')
+        if name=='baiye_cryogenic_pantry' and not f['name'].startswith(('ui_', 'bubble')):
+            x,y,r,b=im.getchannel('A').getbbox()
+            check(min(x,im.width-r)>=4 and min(y,im.height-b)>=(2 if f['name']=='body_0.png' else 4),'missing UV gutter: '+f['name'])
         if options.roundtrip:
             path=options.roundtrip/name/f['name'];check(path.is_file(),'reimported sprite missing: '+f['name'])
             restored=Image.open(path).convert('RGBA');check(restored.size==im.size,'native sprite dimensions disagree: '+f['name'])
@@ -90,7 +93,14 @@ for name,building in [('baiye_cryogenic_pantry',True),('baiye_pantry_drinks',Fal
                     check(-1.01<=x0<=x1<=1.01 and -.01<=y0<=y1<=3.01,'building animation exceeds 2x3: '+clip+' '+hashes.get(element[0],''))
     if building:
         check({'off','idle','preserved','cooling','processing','broken','door','ui','place','on'}<=native.keys(),'required lifecycle clips')
-        for clip in ('cooling','processing','door'):check(len(native[clip][1])==40,'mechanical clip frame count')
+        for clip in ('door','door_off','door_combined','door_cooling','door_processing'):
+            rate,keys=native[clip]
+            check(len(keys)==20 and rate==20,'one second door cycle')
+            for symbol in ('door','stock1','stock2','stock3','hinges'):
+                poses=[next(e[4] for e in frame if hashes[e[0]]==symbol) for frame in keys]
+                check(poses[0]==poses[-1],'door returns to rest')
+                if symbol!='door':check(len(set(poses))==1,'fixed to cabinet: '+symbol)
+        for clip in ('cooling','processing','combined'):check(len(native[clip][1])==40,'mechanical clip frame count')
         check(native['cooling'][1][0]!=native['cooling'][1][10],'cooling moves parts')
         check(native['processing'][1][0]!=native['processing'][1][10],'processing moves parts')
         check(native['door'][1][0]!=native['door'][1][10],'door moves parts')
@@ -100,8 +110,11 @@ for name,building in [('baiye_cryogenic_pantry',True),('baiye_pantry_drinks',Fal
             check(len(elements)==1,'exactly one '+prefix+' in '+clip)
             return elements[0]
         # Inspect individual native transforms rather than accepting any moving layer.
-        for prefix,clip in [('rotor','cooling'),('impeller','processing'),('nozzle','processing'),('door','door')]:
+        for prefix,clip in [('rotor','cooling'),('rotor','door_combined'),('nozzle','door_combined'),('nozzle','processing'),('door','door')]:
             check(named(prefix,clip,0)[4]!=named(prefix,clip,5)[4],prefix+' has independent mechanical motion')
+        for clip in ('off','idle','cooling','door','processing','combined','door_combined'):
+            for prefix in ('stock1','stock2','stock3','frost','level0','level1','level2','level3','bottle'):
+                named(prefix,clip)
         for n in range(3):
             prefix='bubble'+str(n)
             first=named(prefix,'processing',0);later=named(prefix,'processing',5)
@@ -110,5 +123,8 @@ for name,building in [('baiye_cryogenic_pantry',True),('baiye_pantry_drinks',Fal
             for clip in ('off','idle','preserved','cooling'):
                 check(not any(hashes.get(e[0],'').startswith(prefix) for e in native[clip][1][0]),prefix+' absent outside processing')
     else:
+        for idx,clip in enumerate(('BaiyeChilledSoda','BaiyeBerrySoda','BaiyePepperSoda','BaiyeEnergySoda','ui')):
+            expected='ui' if clip=='ui' else 'drink'+str(idx)
+            check(hashes[native[clip][1][0][0][0]]==expected,'native sprite lookup: '+clip)
         check({'BaiyeChilledSoda','BaiyeBerrySoda','BaiyePepperSoda','BaiyeEnergySoda'}<=native.keys(),'four separate bottle clips')
 print(f'PASS {passed} source/native KAnim, symbol references, geometry, alpha and motion assertions; no Unity rendering.')

@@ -40,6 +40,10 @@ namespace Baiye.CryogenicPantry
         BuildingHP hp;
         KBatchedAnimController anim;
         string clip;
+        int lastDisplay=-1;
+        bool movedBatch;
+        static readonly string[] Lamps={"level0","level1","level2","level3"};
+        static readonly string[] Shelves={"stock1","stock2","stock3"};
         float lastFood, lastDrinks, doorCooldown, doorAnim;
         bool internalMove, cooling, plannedOperational, plannedProduction;
         float requestedWatts, plannedCoolingKW;
@@ -128,7 +132,7 @@ namespace Baiye.CryogenicPantry
                 if((int)packet.element!=SelectedGas)return PantryText.T("管内是","Pipe contains ")+GasName(packet.element)+PantryText.T("；需要","; needs ")+GasName((SimHashes)SelectedGas);
                 var element=ElementLoader.FindElementByHash(packet.element);
                 if(element==null||!PantryRules.GasIntakeAllowed(packet.temperature,element.lowTemp,element.highTemp))
-                    return PantryText.T($"拒收不适温度气体：{packet.temperature-273.15f:0.0}°C，先冷却到50°C以内并保持气态",$"Rejected gas at {packet.temperature-273.15f:0.0} C: cool to 50 C or less and keep gaseous");
+                    return PantryText.T($"拒收不适温度气体：{packet.temperature-273.15f:0.#}°C，先冷却到50°C以内并保持气态",$"Rejected gas at {packet.temperature-273.15f:0.#} C: cool to 50 C or less and keep gaseous");
                 if(!Replacing&&Gas.MassStored()>=PantryRules.GasCapacity-.0001f)return PantryText.T("气罐已满，停止补气","Gas tank full; intake stopped");
                 return Replacing?PantryText.T("正在接入目标气体并置换旧气体","Receiving target gas and replacing old gas"):PantryText.T("正在补充气体","Receiving gas");
             }
@@ -176,24 +180,26 @@ namespace Baiye.CryogenicPantry
         }
         public float Servings(DrinkRecipe r) => Drinks.GetMassAvailable(new Tag(r.Id)) / r.Mass;
         public float DrinkMass => Drinks.MassStored() + Serving.MassStored();
-        public string RecipeStatus(DrinkRecipe r)
+        public string RecipeStatus(DrinkRecipe r)=>RecipeStatus(r,false);
+        public string RecipeStatus(DrinkRecipe r,bool compact)
         {
             int n = RecipeIds.IndexOf(r.Id);
-            if (n < 0 || !Enabled[n] || !AutoDrinks) return PantryText.T("生产已关闭", "Production disabled");
+            if (n < 0 || !Enabled[n]) return PantryText.T("此配方已关闭","Recipe disabled");
+            if (!AutoDrinks) return PantryText.T("自动加工已关闭","Auto off");
             if (Pending == r)
             {
-                if(!Working||LastPaidFraction<=0)return PantryText.T("加工暂停：", "Processing paused: ")+StopReason;
-                if(!ProcessEnabled)return PantryText.T("加工暂停：需要二氧化碳气氛", "Processing paused: needs carbon dioxide atmosphere");
+                if(!Working||LastPaidFraction<=0)return compact?PantryText.T("加工暂停","Paused"):PantryText.T("加工暂停：", "Processing paused: ")+StopReason;
+                if(!ProcessEnabled)return compact?PantryText.T("需要 CO2","Needs CO2"):PantryText.T("加工暂停：需要二氧化碳气氛", "Processing paused: needs carbon dioxide atmosphere");
                 return PantryText.T($"加工中 {Progress / r.Seconds:P0}", $"Processing {Progress / r.Seconds:P0}");
             }
-            if (!Unlimited[n] && Servings(r) + (Pending?.Id == r.Id ? 1 : 0) >= Targets[n] - .0001f) return PantryText.T("已达目标库存", "Target reached");
-            if (!Working) return PantryText.T("设备停机：", "Stopped: ")+StopReason;
+            if (!Unlimited[n] && Servings(r) + (Pending?.Id == r.Id ? 1 : 0) >= Targets[n] - .0001f) return compact?PantryText.T("已达上限","At limit"):PantryText.T("已达目标库存", "Target reached");
+            if (!Working) return compact?PantryText.T("设备停机","Stopped"):PantryText.T("设备停机：", "Stopped: ")+StopReason;
             if (DrinkMass + (Pending?.Mass ?? 0) + r.Mass > PantryRules.DrinkCapacity + .0001f) return PantryText.T("饮料仓已满", "Drink chamber full");
             if (SelectedGas != (int)SimHashes.CarbonDioxide || GasRatio < .95f || Gas.GetMassAvailable(SimHashes.CarbonDioxide.CreateTag()) < r.CarbonDioxide)
-                return PantryText.T("需要二氧化碳", "Needs carbon dioxide");
-            if (Water.GetMassAvailable(GameTags.Water) + .00001f < r.Water) return PantryText.T("缺少水：连接净水管", "Needs water: connect clean water");
+                return compact?PantryText.T("需要 CO2","Needs CO2"):PantryText.T("需要二氧化碳", "Needs carbon dioxide");
+            if (Water.GetMassAvailable(GameTags.Water) + .00001f < r.Water) return compact?PantryText.T("缺水","Needs water"):PantryText.T("缺少水：连接净水管", "Needs water: connect clean water");
             foreach (var s in r.Solids) if (!PantryRules.CanSpend(Food.GetMassAvailable(new Tag(s.Id)), s.Mass, Reserve(s.Id)))
-                return PantryText.T("原料不足或达到保留量：", "Missing ingredient or reserve: ") + Proper(s.Id);
+                return compact?PantryText.T("缺","Low ")+Proper(s.Id):PantryText.T("原料不足或达到保留量：", "Missing ingredient or reserve: ") + Proper(s.Id);
             return PantryText.T("原料充足", "Ingredients ready");
         }
         public static string Proper(string id)
@@ -210,6 +216,7 @@ namespace Baiye.CryogenicPantry
         {
             if (!Ready || doorCooldown > 0) return;
             doorCooldown = 1; doorAnim = 1;
+            UpdateAnimation();
             LoseGas(PantryRules.DoorLoss(Gas.MassStored()), false);
             float wall = GetComponent<PrimaryElement>().Temperature;
             double q = Math.Max(0, (wall-InternalK) * .05); InternalK += q / PantryRules.ShellHeatCapacity;
@@ -269,6 +276,7 @@ namespace Baiye.CryogenicPantry
                     // representable energy change to the double-precision shell.
                     q=((double)before-p.Temperature)*c; InternalK += q / PantryRules.ShellHeatCapacity;
                 }
+            movedBatch=false;
             float workDt = dt * LastPaidFraction;
             if (workDt > 0)
             {
@@ -288,7 +296,7 @@ namespace Baiye.CryogenicPantry
                 if (job != null && ProcessEnabled && plannedProduction)
                 {
                     if (!BatchValid(job)) ReturnBatch();
-                    else { Progress = Math.Min(job.Seconds, Progress + workDt); if (Progress >= job.Seconds && DrinkMass+job.Mass <= PantryRules.DrinkCapacity+.0001f) FinishBatch(job); }
+                    else { movedBatch=Progress<job.Seconds; Progress = Math.Min(job.Seconds, Progress + workDt); if (Progress >= job.Seconds && DrinkMass+job.Mass <= PantryRules.DrinkCapacity+.0001f) FinishBatch(job); }
                 }
             }
             rejected += PaidJoules / 1000f;
@@ -393,17 +401,30 @@ namespace Baiye.CryogenicPantry
             foreach(var go in Serving.items.ToArray())if(go!=null){Serving.Remove(go);Drinks.Store(go);}
             internalMove=previous;
         }
+        // Use the same per-food preservation thresholds for the window and the panel.
+        bool DeepFrozen()
+        {
+            bool any=false;
+            foreach(var item in Food.items)
+            {
+                if(item==null)continue;
+                var rot=item.GetSMI<Rottable.Instance>();
+                if(rot==null)continue;
+                any=true;
+                if(!(rot.primaryElement.Temperature<rot.PreserveTemperature))return false;
+            }
+            return any || InternalK<255.15f;
+        }
         public string PreservationStatus
         {
             get
             {
-                bool cold=Food.items.Where(g=>g!=null).Select(g=>g.GetSMI<Rottable.Instance>()).Where(r=>r!=null).All(r=>r.primaryElement.Temperature<r.PreserveTemperature);
-                if(Food.MassStored()<=0)cold=InternalK<255.15f;
+                bool cold=DeepFrozen();
                 if(Broken)return PantryText.T("保鲜失效 · 设备损坏", "Preservation lost · damaged");
                 if(cold&&Sterile)return PantryText.T("永久保鲜", "Permanent preservation");
                 if(cold)return PantryText.T("深度冷冻 · 需要无菌气体", "Deep frozen · needs sterile gas");
                 bool refrigerated=Food.items.Where(g=>g!=null).Select(g=>g.GetSMI<Rottable.Instance>()).Where(r=>r!=null).All(r=>r.primaryElement.Temperature<r.RotTemperature);
-                if(Food.MassStored()<=0)refrigerated=InternalK<277.15f;
+                if(!WarmestFoodK.HasValue)refrigerated=InternalK<277.15f;
                 if(refrigerated)return Cooling?PantryText.T("普通冷藏 · 正在降温", "Refrigerated · cooling"):PantryText.T("普通冷藏 · 依靠余冷", "Refrigerated · retained cold");
                 if(InternalK<277.15f)return Working&&LastPaidFraction>0?PantryText.T("食品降温中 · 尚未深冻", "Food cooling · not yet frozen"):PantryText.T("食品尚未深冻", "Food not yet frozen");
                 return PantryText.T("保鲜失效 · 温度偏高", "Preservation lost · too warm");
@@ -411,8 +432,24 @@ namespace Baiye.CryogenicPantry
         }
         void UpdateAnimation()
         {
-            string next=Broken?"broken":doorAnim>0?"door":LastPaidFraction<=0?"off":Processing?"processing":Cooling?"cooling":Sterile&&InternalK<255.15f?"preserved":"idle";
-            if(clip==next)return;clip=next;anim.Play(next,KAnim.PlayMode.Loop);
+            if(!Ready || anim==null)return;
+            bool cold=DeepFrozen(), opening=doorAnim>0 && !Broken;
+            string next=PantryRules.ActivityClip(Broken,LastPaidFraction>0,Cooling,movedBatch,opening,cold&&Sterile);
+            // Let the hinged door finish its cycle even if the thermostat toggles.
+            if(opening && clip!=null && clip.StartsWith("door",StringComparison.Ordinal)
+                && (clip=="door_off")== (LastPaidFraction<=0)) next=clip;
+            bool changed=clip!=next;
+            if(changed){clip=next;anim.Play(next,opening?KAnim.PlayMode.Once:KAnim.PlayMode.Loop);}
+            int stock=PantryRules.DisplayLevel(Food.MassStored(),PantryRules.FoodCapacity,3);
+            int level=PantryRules.DisplayLevel(Gas.MassStored(),PantryRules.GasCapacity,4);
+            bool bottle=DrinkMass>0 || movedBatch;
+            int display=stock | (level<<2) | (cold?32:0) | (bottle?64:0);
+            if(!changed && display==lastDisplay)return;
+            lastDisplay=display;
+            for(int i=0;i<Shelves.Length;i++)anim.SetSymbolVisiblity(Shelves[i],i<stock);
+            for(int i=0;i<Lamps.Length;i++)anim.SetSymbolVisiblity(Lamps[i],i<level);
+            anim.SetSymbolVisiblity("frost",cold);
+            anim.SetSymbolVisiblity("bottle",bottle);
         }
     }
 }

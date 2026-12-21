@@ -1,3 +1,9 @@
+# 0.2.0 动画来源
+
+第三稿原图为 source/pantry-v3.png。pack-panels.ps1 以源坐标拆分固定柜体、货架、门、指示灯和执行机构，build-anims.py 负责 SCML、KAnim 与合成预览。门动作 20 帧，20 fps。组合状态单独导出，物品与气量符号由运行时库存控制。饮料瓶仍使用历史部件图。
+
+## 0.1.x 历史记录
+
 # 原创美术与导入
 
 - `source/future-pantry-concept.png`：imagegen 新版未来柜概念，依据用户“干净、科技感、未来感、缺氧画风”的纠正生成。

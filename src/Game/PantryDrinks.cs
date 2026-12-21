@@ -76,10 +76,54 @@ namespace Baiye.CryogenicPantry
         PantryBuilding pantry;
         Chore chore;
         DrinkRecipe serving;
-        bool busy;
+        public const float DrinkSeconds=15f;
+        public static int RecreationPriority=>TUNING.RELAXATION.PRIORITY.TIER3;
+        bool busy, consumed;
+        float nextProbe;
+        string lastState,probe;
+        void Trace(string state)
+        {
+            if(state==lastState)return;
+            lastState=state;
+            Debug.Log($"[BaiyeCryogenicPantry] drink cell={Grid.PosToCell(this)} {state}");
+        }
+        // Navigation samples are only collected with the drinks tab open.
+        // A reachable worker may still be working, eating or on a different schedule.
+        public string Describe()
+        {
+            if(pantry==null||!pantry.Ready)return PantryText.T("初始化中","Initializing");
+            if(busy&&serving!=null)return PantryText.T("正在饮用 · ","Drinking · ")+PantryText.T(serving.Chinese,serving.English);
+            if(!pantry.Working)return PantryText.T("饮用暂停 · ","Paused · ")+pantry.StopReason;
+            if(!HasServing())return PantryText.T("等待成品入库","Waiting for a bottle");
+            if(chore==null||chore.isComplete)return PantryText.T("可供饮用 · 等待派单","Available · preparing chore");
+            if(chore.driver!=null){Trace("assigned");return PantryText.T("已接单 · 正在前往","On the way");}
+            if(Time.unscaledTime>=nextProbe || probe==null)
+            {
+                nextProbe=Time.unscaledTime+5f;
+                int tested=0,reachable=0,eligible=0;
+                foreach(var dupe in Components.LiveMinionIdentities.Items)
+                {
+                    if(dupe==null || dupe.GetMyWorldId()!=this.GetMyWorldId())continue;
+                    var nav=dupe.GetComponent<Navigator>();
+                    var worker=dupe.GetComponent<WorkerBase>();
+                    if(nav==null||worker==null)continue;
+                    tested++;
+                    if(!nav.CanReach(this))continue;
+                    reachable++;
+                    if(GetWorkerPriority(worker,out _))eligible++;
+                }
+                Trace($"waiting tested={tested} reachable={reachable} eligibleBeforeSchedule={eligible}");
+                probe=tested==0?PantryText.T("等待本星球复制人","Waiting for duplicants"):
+                    reachable==0?PantryText.T("未找到可达柜前的复制人","No reachable duplicant"):
+                    eligible==0?PantryText.T("可达人员暂不能饮用","No eligible drinker"):
+                    PantryText.T("可供饮用 · 等待休闲中的复制人","Ready · waiting for recreation");
+            }
+            return probe;
+        }
+        bool HasServing()=>DrinkRecipes.All.Any(r=>pantry.Servings(r)>=1-.00001f);
         protected override void OnPrefabInit()
         {
-            base.OnPrefabInit();SetWorkTime(20);showProgressBar=true;resetProgressOnStop=true;synchronizeAnims=false;
+            base.OnPrefabInit();SetWorkTime(DrinkSeconds);showProgressBar=true;resetProgressOnStop=true;synchronizeAnims=false;
             SetReportType(ReportManager.ReportType.PersonalTime);
             overrideAnims=new[]{Assets.GetAnim("anim_interacts_sodamaker_kanim")};SetOffsets(new[]{new CellOffset(1,0)});
         }
@@ -92,20 +136,20 @@ namespace Baiye.CryogenicPantry
         public void RefreshChore()
         {
             if(pantry==null||!pantry.Ready)return;
-            bool available=pantry.Working&&DrinkRecipes.All.Any(r=>pantry.Servings(r)>=1-.00001f);
-            if(!available&&!busy&&chore!=null){chore.Cancel("No drink available");chore=null;}
+            bool available=pantry.Working&&HasServing();
+            if(!available&&!busy&&chore!=null){chore.Cancel("No drink available");chore=null;probe=null;Trace("cancelled: no stock or offline");}
             if(available&&!busy&&(chore==null||chore.isComplete))
             {
                 var c=new WorkChore<PantryDrinkWorkable>(Db.Get().ChoreTypes.Relax,this,null,true,null,null,null,false,Db.Get().ScheduleBlockTypes.Recreation,false,true,null,false,true,false,PriorityScreen.PriorityClass.high);
-                c.AddPrecondition(ChorePreconditions.instance.CanDoWorkerPrioritizable,this);chore=c;
+                c.AddPrecondition(ChorePreconditions.instance.CanDoWorkerPrioritizable,this);chore=c;probe=null;Trace("posted recreation chore");
             }
         }
         public bool GetWorkerPriority(WorkerBase worker,out int priority)
         {
-            priority=4;var effects=worker.GetComponent<Effects>();
+            priority=RecreationPriority;var effects=worker.GetComponent<Effects>();
             return pantry!=null&&pantry.Working&&effects!=null&&!effects.HasEffect(PantryEffects.Cooldown)&&!effects.HasEffect(PantryEffects.Crash)&&!effects.HasEffect("BaiyeEnergyRush");
         }
-        protected override void OnStartWork(WorkerBase worker){busy=true;serving=pantry.ReserveServing();}
+        protected override void OnStartWork(WorkerBase worker){busy=true;consumed=false;serving=pantry.ReserveServing();Trace(serving==null?"reservation failed":"started "+serving.Id);}
         protected override bool OnWorkTick(WorkerBase worker,float dt)
         {
             if(serving==null||!pantry.Working||pantry.Serving.GetMassAvailable(new Tag(serving.Id))+.00001f<serving.Mass)
@@ -116,12 +160,18 @@ namespace Baiye.CryogenicPantry
             if(serving==null||!pantry.Working||pantry.Serving.GetMassAvailable(new Tag(serving.Id))+.00001f<serving.Mass)return;
             pantry.Serving.ConsumeAndGetDisease(new Tag(serving.Id),serving.Mass,out float used,out var disease,out float temperature);
             if(used+.00001f<serving.Mass)return;
+            consumed=true;Trace("consumed "+serving.Id);
             var exposure=worker.GetSMI<GermExposureMonitor.Instance>();exposure?.TryInjectDisease(disease.idx,disease.count,new Tag(serving.Id),Sickness.InfectionVector.Digestion);
             var effects=worker.GetComponent<Effects>();foreach(var r in DrinkRecipes.All)effects.Remove(r.Effect);
             effects.Add(serving.Effect,true);effects.Add(PantryEffects.Cooldown,true);
             if(serving.Id=="BaiyeEnergySoda")worker.gameObject.AddOrGet<PantryAfterEffect>().AwaitingLow=true;
         }
-        protected override void OnStopWork(WorkerBase worker){pantry?.ReturnServing();serving=null;busy=false;chore=null;}
+        protected override void OnStopWork(WorkerBase worker)
+        {
+            if(!consumed)Trace("interrupted: returning serving");
+            pantry?.ReturnServing();serving=null;busy=false;probe=null;
+            // A stopped worker may leave a reusable chore. Refresh only replaces a completed one.
+        }
         protected override void OnCleanUp(){chore?.Cancel("Pantry removed");chore=null;base.OnCleanUp();}
     }
 }

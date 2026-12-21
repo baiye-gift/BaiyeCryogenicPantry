@@ -1,9 +1,9 @@
 """Mechanically import generated sprites and export editable SCML/KAnim.
-No artwork is repainted. Source alpha is preserved; particles are simple runtime effects.
+No artwork is repainted. Atlas boundaries use transparent padding; particles are simple runtime effects.
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
-import argparse, math, os, subprocess, xml.etree.ElementTree as E
+import argparse, math, os, subprocess, tempfile, shutil, xml.etree.ElementTree as E
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'art/source'
@@ -18,7 +18,7 @@ def crop(index,size):
     return im.crop(box).resize(size,Image.Resampling.LANCZOS)
 
 def part(name,x,y,s=100/256,**kw):
-    return (name,dict(x=x,y=y,scale_x=s,scale_y=s,**kw))
+    return (name,dict(x=x,y=y,scale_x=kw.pop('scale_x',s),scale_y=s,**kw))
 
 class Animation:
     def __init__(self,name):
@@ -35,7 +35,7 @@ class Animation:
             ids[name]=n;E.SubElement(folder,'file',id=str(n),name=name+'.png',width=str(im.width),height=str(im.height),pivot_x='.5',pivot_y='.5')
         entity=E.SubElement(root,'entity',id='0',name=self.name)
         for n,(name,frames) in enumerate(self.clips.items()):
-            anim=E.SubElement(entity,'animation',id=str(n),name=name,length=str(len(frames)*50),interval='50',looping='true')
+            anim=E.SubElement(entity,'animation',id=str(n),name=name,length=str(len(frames)*50),interval='50',looping=str(not name.startswith('door')).lower())
             main=E.SubElement(anim,'mainline');timelines={}
             for f,parts in enumerate(frames):
                 key=E.SubElement(main,'key',id=str(f),time=str(f*50))
@@ -47,7 +47,12 @@ class Animation:
                     E.SubElement(key,'object_ref',id=str(z),timeline=tl.attrib['id'],key=kid,z_index=str(z))
         E.indent(root);path=self.source/(self.name+'.scml');E.ElementTree(root).write(path,encoding='utf-8',xml_declaration=True)
         env=os.environ.copy();env['DOTNET_ROLL_FORWARD']='Major'
-        subprocess.run([exe,'kanim',str(path),'-o',str(self.dest)],env=env,check=True)
+        # Import only files referenced by this SCML, never stale artwork.
+        with tempfile.TemporaryDirectory() as temp:
+            for sprite in self.sprites:shutil.copyfile(self.source/(sprite+'.png'),Path(temp)/(sprite+'.png'))
+            staged=Path(temp)/path.name
+            shutil.copyfile(path,staged)
+            subprocess.run([exe,'kanim',str(staged),'-o',str(self.dest)],env=env,check=True)
     def render(self,parts,width=200,height=300,pixels=2):
         out=Image.new('RGBA',(round(width*pixels),round(height*pixels)))
         for name,a in parts:
@@ -59,36 +64,63 @@ class Animation:
 
 def build(exe):
     a=Animation('baiye_cryogenic_pantry')
-    for name,index,size in [('body',0,(512,768)),('door',1,(367,550)),('rotor',2,(118,118)),('gas',3,(150,68)),('impeller',4,(40,40)),('tube',5,(68,151)),('status',6,(58,20)),('nozzle',7,(45,64))]:a.sprite(name+'_0',crop(index,size))
-    # Simple procedural particles belong to the simulation-effects layer, not the imported art.
+    subprocess.run(['pwsh','-NoProfile','-File',str(ROOT/'tools/pack-panels.ps1')],check=True)
+    # Coordinates in source pixels; only the door group foreshortens at the hinge.
+    centers={'body':(544,744),'door':(466,685),'hinges':(217,676),
+             'stock3':(427,530),'stock2':(433,683),'stock1':(441,820),'frost':(431,682),
+             'rotor':(559,1205),'guard':(559,1205),'nozzle':(876,831),
+             'liquid':(879,602),'bottle':(870,970),'status':(480,224)}
+    for n in centers:
+        with Image.open(a.source/(n+'_0.png')) as im:a.sprites[n+'_0']=im.convert('RGBA')
+    with Image.open(a.source/'level0_0.png') as im:lamp=im.convert('RGBA')
+    for i in range(4):
+        name='level'+str(i);centers[name]=(624+i*29,181);a.sprite(name+'_0',lamp)
     dot=Image.new('RGBA',(10,10));ImageDraw.Draw(dot).ellipse((1,1,8,8),outline=(225,255,255,240),width=2)
     for n in range(3):a.sprite('bubble'+str(n)+'_0',dot)
     def parts(frame,state):
         t=frame/40
-        rotor=(t*360 if state in ('cooling','processing') else 0)
-        door_slide=5*math.sin(math.pi*t) if state=='door' else 0
-        p=[part('body_0',0,150),part('door_0',-6+door_slide,171),part('rotor_0',19,42,angle=rotor),part('gas_0',-43,269)]
-        if state!='off':p.append(part('status_0',39,271))
-        if state=='processing':
-            p += [part('tube_0',76,114),part('nozzle_0',76,78+math.sin(t*4*math.pi)),part('impeller_0',75,52,angle=-t*720)]
-            for n in range(3):p.append(part('bubble'+str(n)+'_0',76+(-1 if n%2 else 1)*3,101+((t+n/3)%1)*24,s=.34))
-        else:p+=[part('tube_0',76,114),part('nozzle_0',76,78),part('impeller_0',75,52)]
+        open_door=state.startswith('door')
+        mode=state.split('_')[-1] if '_' in state else state
+        spinning=mode in ('cooling','combined')
+        pumping=mode in ('processing','combined')
+        slide=1-.43*math.sin(math.pi*frame/19)**2 if open_door else 1
+        def at(name,dx=0,dy=0,hinged=False,**kw):
+            x,y=centers[name]
+            if hinged:
+                x=215+(x-215)*slide
+                kw['scale_x']=.43*slide
+            return part(name+'_0',(x+dx-544)*.215,(1428-y-dy)*.215,s=.43,**kw)
+        p=[at('body'),at('rotor',angle=t*360 if spinning else 0),at('guard')]
+        p.extend(at(n) for n in ('stock1','stock2','stock3'))
+        p.extend(at(n,hinged=True) for n in ('door','frost'))
+        p.append(at('hinges'))
+        if mode not in ('broken','off'):p.append(at('status'))
+        p.extend(at('level'+str(n)) for n in range(4))
+        p += [at('nozzle',dy=9*math.sin(t*4*math.pi) if pumping else 0),at('bottle')]
+        if pumping:
+            p.append(at('liquid'))
+            for n in range(3):
+                p.append(part('bubble'+str(n)+'_0',72+(-1 if n%2 else 1)*3,167+((t+n/3)%1)*21,s=.34))
         return p
-    for state in ('off','idle','preserved','cooling','processing','broken','door'):
-        frames=[parts(n,state) for n in range(40 if state in ('cooling','processing','door') else 1)]
-        a.clip(state,frames)
-    for state in ('place','on'):a.clip(state,[parts(0,'idle')])
-    preview=a.render(parts(0,'preserved'));preview.save(ROOT/'art/pantry-preview.png')
-    icon=a.render(parts(0,'idle'),pixels=.42);a.sprite('ui_0',icon);a.clip('ui',[[part('ui_0',0,0,s=1)]])
+    for state in ('off','idle','preserved','cooling','processing','combined','broken','door','door_off','door_cooling','door_processing','door_combined'):
+        count=20 if state.startswith('door') else 40 if state in ('cooling','processing','combined') else 1
+        a.clip(state,[parts(n,state) for n in range(count)])
+    for state in ('place','on'):a.clip(state,[[p for p in parts(0,'idle') if not p[0].startswith(('stock','level','frost','bottle'))]])
+    preview=a.render(parts(0,'combined'));preview.save(ROOT/'art/pantry-preview.png')
+    empty=[p for p in parts(0,'off') if not p[0].startswith(('stock','level','frost','bottle'))]
+    a.render(empty).save(ROOT/'art/empty-preview.png')
+    a.render(parts(9,'door_combined')).save(ROOT/'art/open-preview.png')
+    icon=Image.new('RGBA',(128,128));icon.alpha_composite(a.render(parts(0,'idle'),pixels=.36),(28,1))
+    a.sprite('ui_0',icon);a.clip('ui',[[part('ui_0',0,0,s=1)]])
     a.compile(exe)
-    for state in ('processing','cooling'):
-        images=[a.render(parts(n,state),pixels=1.4) for n in range(40)]
+    for state in ('processing','cooling','door_combined','combined'):
+        images=[a.render(f,pixels=1.4) for f in a.clips[state]]
         images[0].save(ROOT/'art'/(state+'-preview.gif'),save_all=True,append_images=images[1:],duration=50,loop=0,disposal=2)
     b=Animation('baiye_pantry_drinks')
     for n,id in enumerate(('BaiyeChilledSoda','BaiyeBerrySoda','BaiyePepperSoda','BaiyeEnergySoda')):
         name='drink'+str(n)+'_0';b.sprite(name,crop(8+n,(64,112)));b.clip(id,[[part(name,0,0,s=.32)]])
-    b.clip('object',b.clips['BaiyeChilledSoda']);b.clip('ui',b.clips['BaiyeChilledSoda']);b.compile(exe)
-    print('PASS: original art imported, 10 building clips and 6 drink clips exported; previews are compositing, not Unity screenshots.')
+    b.clip('object',b.clips['BaiyeChilledSoda']);b.sprite('ui_0',b.sprites['drink0_0']);b.clip('ui',[[part('ui_0',0,0,s=.32)]]);b.compile(exe)
+    print('PASS: original art imported, 15 building clips and 6 drink clips exported; previews are compositing, not Unity screenshots.')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--kanimal',required=True);build(p.parse_args().kanimal)
