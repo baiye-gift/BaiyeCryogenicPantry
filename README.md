@@ -83,3 +83,7 @@ Python 素材检查需要 Pillow。重建动画还需要 Windows PowerShell 7（
 设计规范见 DESIGN.md；原始文档在 docs/原始设计文档.md；实际改动和检查见 CHANGELOG.md。
 
 仓库包含源码、测试、原创美术来源及游戏动画资源；游戏本体 DLL、构建缓存、安装备份和本机审计报告不提交。`preview.png` 为512×512工坊封面，与用户确认的第二版保持一致；封面是已有建筑素材的排版，不是游戏截图。
+
+## 许可
+
+白楪（baiye-gift）的原创内容采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE) 源码可用许可。再分发和衍生作品须保留第 2 条对 Anthropic 等主体的授权限制。游戏资源及第三方内容沿用各自的许可条款。
